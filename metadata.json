@@ -1,0 +1,6 @@
+{
+  "name": "ALL FF PANEL APP",
+  "description": "Premium dark neon digital products marketplace with UPI QR payment verification, admin dashboard, and secure short-lived downloads.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

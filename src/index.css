@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  color: #f7f4ff;
+  background: #07060d;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 70% 15%, #241044 0, transparent 34%), #07060d;
+  color: #f7f4ff;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-shell {
+  min-height: 100vh;
+  background: linear-gradient(130deg, rgba(20, 10, 36, 0.48), transparent 52%);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature ALL FF PANEL APP dark neon accents preserved from reference */
+.ff-topbar {
+  background: rgba(7, 6, 13, 0.92);
+  border-bottom: 1px solid #34214b;
+  backdrop-filter: blur(16px);
+}
+
+.ff-brand-mark {
+  color: #ff315c;
+  filter: drop-shadow(0 0 12px #a51aff);
+}
+
+.ff-primary-btn {
+  background: linear-gradient(105deg, #d11be9, #6424ed);
+  color: #ffffff;
+  box-shadow: 0 8px 28px rgba(141, 23, 214, 0.32);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, filter 180ms ease;
+}
+
+.ff-primary-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow: 0 12px 34px rgba(141, 23, 214, 0.45);
+}
+
+.ff-primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ff-buy-btn {
+  background: linear-gradient(100deg, #a81ce7, #5426d8);
+  color: #ffffff;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
+}
+
+.ff-buy-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.1);
+}
+
+.ff-secondary-btn {
+  border: 1px solid #a32de6;
+  background: #110a1c;
+  color: #eee7fa;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.ff-secondary-btn:hover:not(:disabled) {
+  background: #1c1130;
+  border-color: #c75bff;
+}
+
+.ff-card {
+  background: linear-gradient(145deg, #171020, #0d0b14);
+  border: 1px solid #3b2a50;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.ff-card-hover:hover {
+  transform: translateY(-4px);
+  border-color: #b73cf2;
+  box-shadow: 0 12px 35px rgba(125, 25, 189, 0.22);
+}
+
+.ff-panel {
+  background: linear-gradient(145deg, #171020, #0d0b14);
+  border: 1px solid #46305d;
+}
+
+.ff-input {
+  background: #100c18;
+  border: 1px solid #58416e;
+  color: #ffffff;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.ff-input:focus {
+  outline: none;
+  border-color: #ce50ff;
+  box-shadow: 0 0 0 3px rgba(206, 80, 255, 0.16);
+}
+
+.ff-hero-orb {
+  background: radial-gradient(circle, #8d22e6 0, #381052 50%, transparent 72%);
+  filter: blur(8px);
+}
+
+.ff-hero-emblem {
+  transform: rotate(-8deg);
+  border: 2px solid #a43bff;
+  background: linear-gradient(145deg, #1b0d2d, #070811 65%);
+  box-shadow: 0 0 50px rgba(155, 38, 232, 0.72);
+}
+
+.ff-icon-pink {
+  color: #ff4eab;
+  background: #3c1234;
+  border-color: rgba(255, 78, 171, 0.55);
+}
+
+.ff-icon-purple {
+  color: #c16aff;
+  background: #28113e;
+  border-color: rgba(193, 106, 255, 0.55);
+}
+
+.ff-icon-blue {
+  color: #58a7ff;
+  background: #101f3e;
+  border-color: rgba(88, 167, 255, 0.55);
+}
+
+.ff-icon-red {
+  color: #ff5368;
+  background: #3a111c;
+  border-color: rgba(255, 83, 104, 0.55);
+}
+
+.ff-nav-active {
+  background: linear-gradient(110deg, #8a16e8, #4726d8);
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
