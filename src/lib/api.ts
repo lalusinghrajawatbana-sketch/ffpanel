@@ -5,9 +5,18 @@ import type {
   Order,
   Payment,
   Product,
+  ProductCategory,
+  ProductColor,
+  ProductIcon,
+  ProductStatus,
   SupportMessage,
 } from '../types/marketplace';
-import { computeDashboardAnalytics } from './marketplaceLogic';
+import {
+  ALLOWED_CATEGORIES,
+  ALLOWED_COLORS,
+  ALLOWED_ICONS,
+  computeDashboardAnalytics,
+} from './marketplaceLogic';
 import { buildFirestoreProductPayload, mergeById } from './firestoreSyncLogic';
 import {
   auth,
@@ -48,6 +57,109 @@ export interface AdminOverviewResponse {
   settings: AdminSettings;
 }
 
+const DEFAULT_FALLBACK_SETTINGS: AdminSettings = {
+  id: 'storefront',
+  upiId: 'allffpanel@upi',
+  upiPayeeName: 'ALL FF PANEL APP',
+  qrImageUrl: '',
+  supportEmail: 'support@allffpanelapp.com',
+  supportHandle: '@AllFFPanelSupport',
+  supportHours: 'Daily 10:00 AM – 10:00 PM IST',
+  updatedBy: 'system',
+  updatedAt: new Date().toISOString(),
+};
+
+const DEFAULT_FALLBACK_PRODUCTS: Product[] = [
+  {
+    id: 'prod_ff_panel_pro',
+    name: 'FF Panel Pro',
+    category: 'Premium Panel',
+    description:
+      'Premium HUD layout preset designer, custom crosshair overlay guide, and 4-finger claw configuration templates for competitive mobile setups.',
+    price: 199,
+    oldPrice: 499,
+    version: 'v3.2.0',
+    icon: 'crown',
+    color: 'pink',
+    tag: 'POPULAR',
+    thumbnailUrl: '',
+    screenshots: [],
+    fileName: 'ff-panel-pro-v3.2.0.zip',
+    fileSize: 0,
+    fileMime: 'application/zip',
+    status: 'published',
+    createdBy: 'system',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'prod_ff_tools_pack',
+    name: 'FF Tools Pack',
+    category: 'Tools',
+    description:
+      'Collection of lawful gaming utility tools: sensitivity converter, touch response checklist, tournament match tracker, and team scrim sheets.',
+    price: 129,
+    oldPrice: 299,
+    version: 'v2.1.4',
+    icon: 'tools',
+    color: 'purple',
+    tag: 'NEW',
+    thumbnailUrl: '',
+    screenshots: [],
+    fileName: 'ff-tools-pack-v2.1.4.zip',
+    fileSize: 0,
+    fileMime: 'application/zip',
+    status: 'published',
+    createdBy: 'system',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'prod_gaming_utility',
+    name: 'Gaming Utility',
+    category: 'Performance',
+    description:
+      'Device performance & thermal optimization workbook with Android game-mode profiles, battery calibration guides, and frame-pacing diagnostics.',
+    price: 149,
+    oldPrice: 399,
+    version: 'v1.8.0',
+    icon: 'zap',
+    color: 'blue',
+    tag: 'FEATURED',
+    thumbnailUrl: '',
+    screenshots: [],
+    fileName: 'gaming-utility-v1.8.0.zip',
+    fileSize: 0,
+    fileMime: 'application/zip',
+    status: 'published',
+    createdBy: 'system',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'prod_custom_panel',
+    name: 'Custom Panel',
+    category: 'Overlays',
+    description:
+      'Animated dark-neon OBS & mobile stream overlay pack with customizable facecam frames, alert banners, scoreboard widgets, and source assets.',
+    price: 249,
+    oldPrice: 599,
+    version: 'v4.0.1',
+    icon: 'target',
+    color: 'red',
+    tag: 'PREMIUM',
+    thumbnailUrl: '',
+    screenshots: [],
+    fileName: 'custom-panel-v4.0.1.zip',
+    fileSize: 0,
+    fileMime: 'application/zip',
+    status: 'published',
+    createdBy: 'system',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+];
+
 async function resolveBearerToken(overrideToken?: string | null): Promise<string | null> {
   if (overrideToken) return overrideToken;
   if (auth.currentUser) {
@@ -58,6 +170,13 @@ async function resolveBearerToken(overrideToken?: string | null): Promise<string
     }
   }
   return null;
+}
+
+class BackendUnavailableError extends Error {
+  constructor(message = 'Express API backend is not available on static hosting.') {
+    super(message);
+    this.name = 'BackendUnavailableError';
+  }
 }
 
 async function apiFetch<T>(
@@ -74,9 +193,20 @@ async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch {
+    throw new BackendUnavailableError();
+  }
+
   const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await res.json() : null;
+  if (!contentType.includes('application/json')) {
+    // Static hosts like Firebase Hosting return HTML/404 for /api/* routes
+    throw new BackendUnavailableError(`Non-JSON response (${res.status}) from ${url}`);
+  }
+
+  const data = await res.json();
   if (!res.ok) {
     throw new Error((data && data.error) || `Request failed (${res.status})`);
   }
@@ -85,75 +215,129 @@ async function apiFetch<T>(
 
 export async function fetchBootstrap(token?: string | null): Promise<BootstrapResponse> {
   const [serverData, cloudProducts] = await Promise.all([
-    apiFetch<BootstrapResponse>('/api/bootstrap', {}, token),
+    apiFetch<BootstrapResponse>('/api/bootstrap', {}, token).catch(() => null),
     fetchPublishedProductsFromFirestore(),
   ]);
-  const cloudSettings = await fetchAdminSettingsFromFirestore(serverData.settings);
 
-  // Merge cloud Firestore published products with server catalog so cloud uploads persist across restarts
-  const mergedProducts = mergeById(cloudProducts, serverData.products).filter(
+  const baseSettings = serverData?.settings || DEFAULT_FALLBACK_SETTINGS;
+  const cloudSettings = await fetchAdminSettingsFromFirestore(baseSettings);
+
+  const baseProducts = serverData?.products || (cloudProducts.length > 0 ? [] : DEFAULT_FALLBACK_PRODUCTS);
+  const mergedProducts = mergeById(cloudProducts, baseProducts).filter(
     (p) => p.status === 'published'
   );
 
   return {
-    ...serverData,
     products: mergedProducts,
     settings: cloudSettings,
+    adminSetupRequired: serverData?.adminSetupRequired ?? false,
+    envAdminConfigured: serverData?.envAdminConfigured ?? false,
   };
 }
+
+type AdminAuthResponse = {
+  token: string;
+  admin: { id: string; email: string; name: string; role: 'admin' };
+};
 
 export function claimAdminAccount(payload: {
   email: string;
   password: string;
   displayName: string;
-}): Promise<{
-  token: string;
-  admin: { id: string; email: string; name: string; role: 'admin' };
-}> {
-  return apiFetch('/api/admin/auth/claim', {
+}): Promise<AdminAuthResponse> {
+  return apiFetch<AdminAuthResponse>('/api/admin/auth/claim', {
     method: 'POST',
     body: JSON.stringify(payload),
+  }).catch((err) => {
+    if (err instanceof BackendUnavailableError) {
+      throw new Error(
+        'Username/password admin login requires the Node.js server. On static Firebase Hosting, please click "Continue with Authorized Google Admin" below.'
+      );
+    }
+    throw err;
   });
 }
 
 export function loginAdminAccount(payload: {
   email: string;
   password: string;
-}): Promise<{
-  token: string;
-  admin: { id: string; email: string; name: string; role: 'admin' };
-}> {
-  return apiFetch('/api/admin/auth/login', {
+}): Promise<AdminAuthResponse> {
+  return apiFetch<AdminAuthResponse>('/api/admin/auth/login', {
     method: 'POST',
     body: JSON.stringify(payload),
+  }).catch((err) => {
+    if (err instanceof BackendUnavailableError) {
+      throw new Error(
+        'Username/password admin login requires the Node.js server. On static Firebase Hosting, please click "Continue with Authorized Google Admin" below.'
+      );
+    }
+    throw err;
   });
 }
 
 export async function fetchAdminOverview(token?: string | null): Promise<AdminOverviewResponse> {
-  const serverData = await apiFetch<AdminOverviewResponse>('/api/admin/overview', {}, token);
-  const cloud = await fetchAdminCloudSnapshot(serverData.settings);
-  if (!cloud) {
-    return serverData;
+  const [serverData, cloud] = await Promise.all([
+    apiFetch<AdminOverviewResponse>('/api/admin/overview', {}, token).catch(() => null),
+    fetchAdminCloudSnapshot(DEFAULT_FALLBACK_SETTINGS),
+  ]);
+
+  if (!serverData && !cloud) {
+    throw new Error('Unable to load admin overview. Please sign in with your Authorized Google Admin account.');
   }
 
-  const products = mergeById(cloud.products, serverData.products);
-  const orders = mergeById(cloud.orders, serverData.orders);
-  const payments = mergeById(cloud.payments, serverData.payments);
-  const downloads = mergeById(cloud.downloads, serverData.downloads);
-  const supportMessages = mergeById(cloud.supportMessages, serverData.supportMessages);
+  const products = mergeById(cloud?.products || [], serverData?.products || []);
+  const orders = mergeById(cloud?.orders || [], serverData?.orders || []);
+  const payments = mergeById(cloud?.payments || [], serverData?.payments || []);
+  const downloads = mergeById(cloud?.downloads || [], serverData?.downloads || []);
+  const supportMessages = mergeById(cloud?.supportMessages || [], serverData?.supportMessages || []);
   const baseAnalytics = computeDashboardAnalytics(products, orders, downloads);
 
   return {
     analytics: {
       ...baseAnalytics,
-      totalCustomers: Math.max(baseAnalytics.totalCustomers, cloud.userCount),
+      totalCustomers: Math.max(baseAnalytics.totalCustomers, cloud?.userCount || 0),
     },
     products,
     orders,
     payments,
     downloads,
     supportMessages,
-    settings: cloud.settings,
+    settings: cloud?.settings || serverData?.settings || DEFAULT_FALLBACK_SETTINGS,
+  };
+}
+
+function buildProductFromFormData(id: string, formData: FormData, createdBy: string): Product {
+  const now = new Date().toISOString();
+  const catRaw = String(formData.get('category') || 'Other') as ProductCategory;
+  const colorRaw = String(formData.get('color') || 'purple') as ProductColor;
+  const iconRaw = String(formData.get('icon') || 'tools') as ProductIcon;
+  const statusRaw = String(formData.get('status') || 'published') as ProductStatus;
+  const price = Math.max(1, Number(formData.get('price') || 1));
+  const oldPriceNum = Number(formData.get('oldPrice') || 0);
+  const productFile = formData.get('productFile');
+  const fileName = productFile instanceof File ? productFile.name : '';
+  const fileSize = productFile instanceof File ? productFile.size : 0;
+
+  return {
+    id,
+    name: String(formData.get('name') || '').trim(),
+    description: String(formData.get('description') || '').trim(),
+    category: ALLOWED_CATEGORIES.includes(catRaw) ? catRaw : 'Other',
+    price,
+    oldPrice: oldPriceNum > price ? oldPriceNum : null,
+    version: String(formData.get('version') || 'v1.0.0').trim(),
+    tag: String(formData.get('tag') || 'NEW').trim(),
+    color: ALLOWED_COLORS.includes(colorRaw) ? colorRaw : 'purple',
+    icon: ALLOWED_ICONS.includes(iconRaw) ? iconRaw : 'tools',
+    thumbnailUrl: '',
+    screenshots: [],
+    fileName,
+    fileSize,
+    fileMime: 'application/zip',
+    status: statusRaw === 'draft' ? 'draft' : 'published',
+    createdBy,
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
@@ -161,24 +345,32 @@ export async function createProductAdmin(
   formData: FormData,
   token?: string | null
 ): Promise<{ product: Product }> {
-  const result = await apiFetch<{ product: Product }>(
-    '/api/admin/products',
-    { method: 'POST', body: formData },
-    token
-  );
-  if (auth.currentUser?.emailVerified) {
-    try {
-      const payload = buildFirestoreProductPayload(
-        result.product,
-        auth.currentUser.uid,
-        serverTimestamp()
-      );
-      await setDoc(doc(db, 'products', result.product.id), payload);
-    } catch (error) {
-      console.warn('Firestore product mirror skipped:', error);
-    }
+  let result: { product: Product } | null = null;
+  try {
+    result = await apiFetch<{ product: Product }>(
+      '/api/admin/products',
+      { method: 'POST', body: formData },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
   }
-  return result;
+
+  if (auth.currentUser?.emailVerified) {
+    const product =
+      result?.product ||
+      buildProductFromFormData(
+        `prod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        formData,
+        auth.currentUser.uid
+      );
+    const payload = buildFirestoreProductPayload(product, auth.currentUser.uid, serverTimestamp());
+    await setDoc(doc(db, 'products', product.id), payload);
+    return { product };
+  }
+
+  if (result) return result;
+  throw new Error('Please sign in with your Authorized Google Admin account to save products to Cloud Firestore.');
 }
 
 export async function updateProductAdmin(
@@ -186,13 +378,20 @@ export async function updateProductAdmin(
   formData: FormData,
   token?: string | null
 ): Promise<{ product: Product }> {
-  const result = await apiFetch<{ product: Product }>(
-    `/api/admin/products/${encodeURIComponent(id)}`,
-    { method: 'PUT', body: formData },
-    token
-  );
+  let result: { product: Product } | null = null;
+  try {
+    result = await apiFetch<{ product: Product }>(
+      `/api/admin/products/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: formData },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
+  }
+
   if (auth.currentUser?.emailVerified) {
-    const p = result.product;
+    const p =
+      result?.product || buildProductFromFormData(id, formData, auth.currentUser.uid);
     try {
       await updateDoc(doc(db, 'products', p.id), {
         name: p.name.trim().slice(0, 120),
@@ -210,15 +409,14 @@ export async function updateProductAdmin(
         updatedAt: serverTimestamp(),
       });
     } catch {
-      try {
-        const payload = buildFirestoreProductPayload(p, auth.currentUser.uid, serverTimestamp());
-        await setDoc(doc(db, 'products', p.id), payload);
-      } catch (err) {
-        console.warn('Firestore product update mirror skipped:', err);
-      }
+      const payload = buildFirestoreProductPayload(p, auth.currentUser.uid, serverTimestamp());
+      await setDoc(doc(db, 'products', p.id), payload);
     }
+    return { product: p };
   }
-  return result;
+
+  if (result) return result;
+  throw new Error('Please sign in with your Authorized Google Admin account to update products.');
 }
 
 export async function toggleProductStatusAdmin(
@@ -226,97 +424,182 @@ export async function toggleProductStatusAdmin(
   status: 'published' | 'draft',
   token?: string | null
 ): Promise<{ product: Product }> {
-  const result = await apiFetch<{ product: Product }>(
-    `/api/admin/products/${encodeURIComponent(id)}/status`,
-    { method: 'PATCH', body: JSON.stringify({ status }) },
-    token
-  );
-  if (auth.currentUser?.emailVerified) {
-    try {
-      await updateDoc(doc(db, 'products', id), { status, updatedAt: serverTimestamp() });
-    } catch {
-      try {
-        const payload = buildFirestoreProductPayload(
-          result.product,
-          auth.currentUser.uid,
-          serverTimestamp()
-        );
-        await setDoc(doc(db, 'products', id), payload);
-      } catch {
-        // Non-fatal mirror
-      }
-    }
+  let result: { product: Product } | null = null;
+  try {
+    result = await apiFetch<{ product: Product }>(
+      `/api/admin/products/${encodeURIComponent(id)}/status`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
   }
-  return result;
+
+  if (auth.currentUser?.emailVerified) {
+    await updateDoc(doc(db, 'products', id), { status, updatedAt: serverTimestamp() });
+    if (result) return result;
+    return {
+      product: {
+        ...DEFAULT_FALLBACK_PRODUCTS[0],
+        id,
+        status,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  if (result) return result;
+  throw new Error('Please sign in with your Authorized Google Admin account.');
 }
 
 export async function deleteProductAdmin(
   id: string,
   token?: string | null
 ): Promise<{ deleted: boolean; id: string }> {
-  const result = await apiFetch<{ deleted: boolean; id: string }>(
-    `/api/admin/products/${encodeURIComponent(id)}`,
-    { method: 'DELETE' },
-    token
-  );
+  let result: { deleted: boolean; id: string } | null = null;
+  try {
+    result = await apiFetch<{ deleted: boolean; id: string }>(
+      `/api/admin/products/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
+  }
+
   if (auth.currentUser?.emailVerified) {
     try {
       await deleteDoc(doc(db, 'products', id));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `products/${id}`);
     }
+    return { deleted: true, id };
   }
-  return result;
+
+  if (result) return result;
+  throw new Error('Please sign in with your Authorized Google Admin account.');
 }
 
 export async function updateAdminSettings(
   formData: FormData,
   token?: string | null
 ): Promise<{ settings: AdminSettings }> {
-  const result = await apiFetch<{ settings: AdminSettings }>(
-    '/api/admin/settings',
-    { method: 'PUT', body: formData },
-    token
-  );
-  if (auth.currentUser?.emailVerified) {
-    try {
-      await setDoc(doc(db, 'admin_settings', 'storefront'), {
-        id: 'storefront',
-        upiId: (result.settings.upiId || '').slice(0, 120),
-        upiPayeeName: (result.settings.upiPayeeName || 'ALL FF PANEL APP').slice(0, 120),
-        qrImageUrl: (result.settings.qrImageUrl || '').slice(0, 500),
-        supportEmail: (result.settings.supportEmail || '').slice(0, 200),
-        supportHandle: (result.settings.supportHandle || '').slice(0, 120),
-        supportHours: (result.settings.supportHours || '').slice(0, 120),
-        updatedBy: auth.currentUser.uid,
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // Non-fatal mirror
-    }
+  let result: { settings: AdminSettings } | null = null;
+  try {
+    result = await apiFetch<{ settings: AdminSettings }>(
+      '/api/admin/settings',
+      { method: 'PUT', body: formData },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
   }
-  return result;
+
+  if (auth.currentUser?.emailVerified) {
+    const nextSettings: AdminSettings = result?.settings || {
+      id: 'storefront',
+      upiId: String(formData.get('upiId') || '').trim().slice(0, 120),
+      upiPayeeName:
+        String(formData.get('upiPayeeName') || 'ALL FF PANEL APP').trim().slice(0, 120) ||
+        'ALL FF PANEL APP',
+      qrImageUrl: '',
+      supportEmail: String(formData.get('supportEmail') || '').trim().slice(0, 200),
+      supportHandle: String(formData.get('supportHandle') || '').trim().slice(0, 120),
+      supportHours: String(formData.get('supportHours') || '').trim().slice(0, 120),
+      updatedBy: auth.currentUser.uid,
+      updatedAt: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'admin_settings', 'storefront'), {
+      id: 'storefront',
+      upiId: (nextSettings.upiId || '').slice(0, 120),
+      upiPayeeName: (nextSettings.upiPayeeName || 'ALL FF PANEL APP').slice(0, 120),
+      qrImageUrl: (nextSettings.qrImageUrl || '').slice(0, 500),
+      supportEmail: (nextSettings.supportEmail || '').slice(0, 200),
+      supportHandle: (nextSettings.supportHandle || '').slice(0, 120),
+      supportHours: (nextSettings.supportHours || '').slice(0, 120),
+      updatedBy: auth.currentUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+    return { settings: nextSettings };
+  }
+
+  if (result) return result;
+  throw new Error('Please sign in with your Authorized Google Admin account.');
 }
 
 export async function submitCustomerOrder(
   formData: FormData,
-  token?: string | null
+  token?: string | null,
+  selectedProduct?: Product
 ): Promise<{
   order: Order;
   payment: Payment;
   customerToken: string;
   message: string;
 }> {
-  const result = await apiFetch<{
-    order: Order;
-    payment: Payment;
-    customerToken: string;
-    message: string;
-  }>('/api/orders', { method: 'POST', body: formData }, token);
+  try {
+    const result = await apiFetch<{
+      order: Order;
+      payment: Payment;
+      customerToken: string;
+      message: string;
+    }>('/api/orders', { method: 'POST', body: formData }, token);
 
-  // Persist order & payment to Cloud Firestore so data never erases on logout/re-login
-  await persistOrderAndPaymentToFirestore(result.order, result.payment);
-  return result;
+    await persistOrderAndPaymentToFirestore(result.order, result.payment);
+    return result;
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
+    if (!auth.currentUser?.emailVerified || !selectedProduct) {
+      throw new Error(
+        'Please sign in with Google first to submit your order directly to Cloud Firestore.'
+      );
+    }
+    const now = new Date().toISOString();
+    const orderId = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const paymentId = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const customerName = String(formData.get('customerName') || auth.currentUser.displayName || 'Customer').trim();
+    const customerEmail = String(formData.get('customerEmail') || auth.currentUser.email || '').trim();
+    const utr = String(formData.get('utr') || '').trim();
+
+    const order: Order = {
+      id: orderId,
+      userId: auth.currentUser.uid,
+      customerName,
+      customerEmail,
+      productId: selectedProduct.id,
+      productName: selectedProduct.name,
+      amount: selectedProduct.price,
+      status: 'PENDING_VERIFICATION',
+      downloadRevoked: false,
+      paymentId,
+      utr,
+      screenshotUrl: '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const payment: Payment = {
+      id: paymentId,
+      orderId,
+      userId: auth.currentUser.uid,
+      productId: selectedProduct.id,
+      amount: selectedProduct.price,
+      utr,
+      screenshotUrl: '',
+      status: 'PENDING',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const ok = await persistOrderAndPaymentToFirestore(order, payment);
+    if (!ok) {
+      throw new Error('Could not save order to Cloud Firestore. Ensure the product is published in Firestore.');
+    }
+    return {
+      order,
+      payment,
+      customerToken: '',
+      message: 'Payment submitted to Cloud Firestore for manual admin verification.',
+    };
+  }
 }
 
 export async function fetchMyOrders(token?: string | null): Promise<{
@@ -343,15 +626,38 @@ export async function verifyOrderAdmin(
   orderId: string,
   action: 'APPROVE' | 'REJECT',
   reason: string,
-  token?: string | null
+  token?: string | null,
+  orderRef?: Order
 ): Promise<{ order: Order; payment?: Payment }> {
-  const res = await apiFetch<{ order: Order; payment?: Payment }>(
-    `/api/admin/orders/${encodeURIComponent(orderId)}/verify`,
-    { method: 'POST', body: JSON.stringify({ action, reason }) },
-    token
-  );
-  await updateOrderVerificationInFirestore(res.order, res.payment, action, reason);
-  return res;
+  let res: { order: Order; payment?: Payment } | null = null;
+  try {
+    res = await apiFetch<{ order: Order; payment?: Payment }>(
+      `/api/admin/orders/${encodeURIComponent(orderId)}/verify`,
+      { method: 'POST', body: JSON.stringify({ action, reason }) },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
+  }
+
+  const orderToSync =
+    res?.order ||
+    orderRef ||
+    ({
+      id: orderId,
+      paymentId: '',
+    } as Order);
+
+  await updateOrderVerificationInFirestore(orderToSync, res?.payment, action, reason);
+  if (res) return res;
+
+  return {
+    order: {
+      ...orderToSync,
+      status: action === 'APPROVE' ? 'PAID' : 'REJECTED',
+      updatedAt: new Date().toISOString(),
+    },
+  };
 }
 
 export async function revokeOrderDownloadAdmin(
@@ -360,13 +666,26 @@ export async function revokeOrderDownloadAdmin(
   reason: string,
   token?: string | null
 ): Promise<{ order: Order }> {
-  const res = await apiFetch<{ order: Order }>(
-    `/api/admin/orders/${encodeURIComponent(orderId)}/revoke`,
-    { method: 'POST', body: JSON.stringify({ revoked, reason }) },
-    token
-  );
+  let res: { order: Order } | null = null;
+  try {
+    res = await apiFetch<{ order: Order }>(
+      `/api/admin/orders/${encodeURIComponent(orderId)}/revoke`,
+      { method: 'POST', body: JSON.stringify({ revoked, reason }) },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
+  }
+
   await updateOrderRevocationInFirestore(orderId, revoked, reason);
-  return res;
+  if (res) return res;
+  return {
+    order: {
+      id: orderId,
+      downloadRevoked: revoked,
+      revokedReason: reason,
+    } as Order,
+  };
 }
 
 export async function requestSecureDownload(
@@ -410,13 +729,32 @@ export async function submitSupportMessage(
   payload: { name: string; email: string; subject: string; message: string },
   token?: string | null
 ): Promise<{ message: SupportMessage }> {
-  const res = await apiFetch<{ message: SupportMessage }>(
-    '/api/support',
-    { method: 'POST', body: JSON.stringify(payload) },
-    token
-  );
-  await persistSupportMessageToFirestore(res.message);
-  return res;
+  try {
+    const res = await apiFetch<{ message: SupportMessage }>(
+      '/api/support',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+    await persistSupportMessageToFirestore(res.message);
+    return res;
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
+    if (!auth.currentUser?.emailVerified) {
+      throw new Error('Please sign in with Google to submit a support message.');
+    }
+    const msg: SupportMessage = {
+      id: `sup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      userId: auth.currentUser.uid,
+      name: payload.name,
+      email: payload.email,
+      subject: payload.subject,
+      message: payload.message,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+    await persistSupportMessageToFirestore(msg);
+    return { message: msg };
+  }
 }
 
 export async function updateSupportStatusAdmin(
@@ -424,13 +762,20 @@ export async function updateSupportStatusAdmin(
   status: 'open' | 'resolved',
   token?: string | null
 ): Promise<{ message: SupportMessage }> {
-  const res = await apiFetch<{ message: SupportMessage }>(
-    `/api/admin/support/${encodeURIComponent(id)}`,
-    { method: 'PATCH', body: JSON.stringify({ status }) },
-    token
-  );
+  let res: { message: SupportMessage } | null = null;
+  try {
+    res = await apiFetch<{ message: SupportMessage }>(
+      `/api/admin/support/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+      token
+    );
+  } catch (err) {
+    if (!(err instanceof BackendUnavailableError)) throw err;
+  }
+
   await updateSupportStatusInFirestore(id, status);
-  return res;
+  if (res) return res;
+  return { message: { id, status } as SupportMessage };
 }
 
 export async function fetchProtectedProofBlobUrl(

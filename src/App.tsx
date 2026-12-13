@@ -310,8 +310,10 @@ export default function App() {
       fd.append('utr', trimmedUtr);
       fd.append('screenshot', proofFile);
 
-      const res = await submitCustomerOrder(fd, activeCustomerToken);
-      setCustomerSessionToken(res.customerToken);
+      const res = await submitCustomerOrder(fd, activeCustomerToken, selectedProduct);
+      if (res.customerToken) {
+        setCustomerSessionToken(res.customerToken);
+      }
       setCustomerSessionEmail(trimmedEmail);
       setUtr('');
       setProofFile(null);

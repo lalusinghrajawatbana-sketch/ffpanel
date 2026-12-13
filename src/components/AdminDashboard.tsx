@@ -291,7 +291,7 @@ export function AdminDashboard({
     setActionBusyId(order.id);
     try {
       const reason = rejectDraft[order.id] || '';
-      await verifyOrderAdmin(order.id, action, reason, adminToken);
+      await verifyOrderAdmin(order.id, action, reason, adminToken, order);
       onNotify(
         action === 'APPROVE' ? 'success' : 'info',
         action === 'APPROVE' ? 'Payment approved (PAID)' : 'Order rejected',

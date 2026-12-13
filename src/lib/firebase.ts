@@ -139,8 +139,12 @@ export async function signInWithGoogleAccount(): Promise<FirebaseUser> {
       throw new Error('Google Sign-In was closed before completing.');
     }
     if (code === 'auth/unauthorized-domain') {
+      const currentHost =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'this domain';
       throw new Error(
-        'This domain needs to be authorized in Firebase Console → Authentication → Settings → Authorized domains.'
+        `Domain "${currentHost}" is not authorized yet. Open Firebase Console (${firebaseConfig.projectId}) → Authentication → Settings → Authorized domains → Add domain → paste "${currentHost}".`
       );
     }
     throw err;
